@@ -23,6 +23,7 @@ export function startWebServer(
 ): void {
   Bun.serve({
     port,
+    hostname: "127.0.0.1", // localhost only — not exposed on VPS/shared machines
     async fetch(req) {
       const url = new URL(req.url);
 
