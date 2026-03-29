@@ -34,10 +34,16 @@ export async function runPipeline(): Promise<import("./synthesis/briefing-genera
   console.log("[pipeline] Generating briefing with Claude...");
   const briefing = await generateBriefing(input);
 
-  console.log("[pipeline] Sending email...");
-  await sendBriefingEmail(briefing);
-
+  // Cache first — briefing is available at localhost:3000 even if email fails
   setCachedBriefing(briefing);
+
+  console.log("[pipeline] Sending email...");
+  try {
+    await sendBriefingEmail(briefing);
+  } catch (emailErr) {
+    console.error("[pipeline] Email delivery failed (briefing still cached at localhost:3000):", emailErr);
+  }
+
   console.log("[pipeline] Done.");
 
   return briefing;

@@ -1,4 +1,7 @@
-import Anthropic from "@anthropic-ai/sdk";
+import Anthropic, {
+  APIConnectionError,
+  APIError,
+} from "@anthropic-ai/sdk";
 import { config } from "../config";
 import type { BriefingInput } from "../enrichment/types";
 import { perMeetingCardPrompt, dailyNarrativePrompt } from "./prompt-templates";
@@ -58,18 +61,35 @@ async function generateCard(
   event: import("../enrichment/types").EnrichedEvent,
   input: BriefingInput
 ): Promise<string> {
-  const response = await client.messages.create({
-    model: MODEL,
-    max_tokens: 400,
-    messages: [
-      {
-        role: "user",
-        content: perMeetingCardPrompt(event),
-      },
-    ],
-  });
+  const MAX_RETRIES = 2;
+  const RETRY_DELAY_MS = 5000;
 
-  return extractText(response);
+  for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
+    try {
+      const response = await client.messages.create({
+        model: MODEL,
+        max_tokens: 400,
+        messages: [{ role: "user", content: perMeetingCardPrompt(event) }],
+      });
+      return extractText(response);
+    } catch (err) {
+      const isRetryable = isRetryableError(err);
+      if (!isRetryable || attempt === MAX_RETRIES) {
+        console.error(
+          `[briefing] Card generation failed for "${event.raw.subject}" (attempt ${attempt + 1}):`,
+          err
+        );
+        // Return a fallback card so the rest of the briefing can still run
+        return `[Card generation failed for "${event.raw.subject}" — check Claude API status]`;
+      }
+      console.warn(
+        `[briefing] Card generation attempt ${attempt + 1} failed, retrying in ${RETRY_DELAY_MS}ms...`
+      );
+      await Bun.sleep(RETRY_DELAY_MS);
+    }
+  }
+  // Unreachable — loop above always returns or throws
+  return `[Card generation failed for "${event.raw.subject}"]`;
 }
 
 async function generateNarrative(
@@ -97,4 +117,13 @@ function extractText(response: Anthropic.Message): string {
     throw new Error("Claude returned an unexpected response format");
   }
   return block.text.trim();
+}
+
+/** Retryable: overloaded (529), rate limited (429), server errors, or network errors. */
+function isRetryableError(err: unknown): boolean {
+  if (err instanceof APIError) {
+    return err.status === 529 || err.status === 429 || err.status >= 500;
+  }
+  if (err instanceof APIConnectionError) return true;
+  return false;
 }
