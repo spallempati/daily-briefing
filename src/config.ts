@@ -20,7 +20,21 @@ const ConfigSchema = z.object({
     .string()
     .regex(/^\d{2}:\d{2}$/, "BRIEFING_TIME must be HH:MM")
     .default("07:00"),
-  BRIEFING_TIMEZONE: z.string().min(1).default("America/Los_Angeles"),
+  BRIEFING_TIMEZONE: z
+    .string()
+    .min(1)
+    .default("America/Los_Angeles")
+    .refine(
+      (tz) => {
+        try {
+          Intl.DateTimeFormat(undefined, { timeZone: tz });
+          return true;
+        } catch {
+          return false;
+        }
+      },
+      { message: "BRIEFING_TIMEZONE must be a valid IANA timezone (e.g. America/Los_Angeles)" }
+    ),
 
   // Enrichment (optional)
   GOOGLE_MAPS_API_KEY: z.string().optional(),
